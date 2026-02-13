@@ -1,0 +1,2883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Azure B2C Policy Visualization &amp; Trace Analysis Tool</title>
+<style>
+/* ============================================================
+   CSS RESET & BASE
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #1e1e2e;
+  --bg-surface: #252536;
+  --bg-surface2: #2d2d44;
+  --bg-hover: #35355a;
+  --border: #3a3a5c;
+  --text: #cdd6f4;
+  --text-dim: #7f849c;
+  --text-bright: #ffffff;
+  --accent: #89b4fa;
+  --accent2: #74c7ec;
+  --green: #a6e3a1;
+  --red: #f38ba8;
+  --yellow: #f9e2af;
+  --orange: #fab387;
+  --teal: #94e2d5;
+  --mauve: #cba6f7;
+  --pink: #f5c2e7;
+  --font-mono: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --radius: 6px;
+  --transition: 150ms ease;
+}
+
+html, body {
+  height: 100%;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* --- HEADER --- */
+#header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+#header h1 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.header-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-group label {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-family: var(--font-sans);
+  background: var(--bg-surface2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.file-btn:hover { background: var(--bg-hover); }
+
+.file-btn.loaded { border-color: var(--green); color: var(--green); }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.badge.green { background: var(--green); }
+.badge.red { background: var(--red); }
+
+#status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+  display: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- MAIN CONTENT --- */
+#main {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* --- LEFT PANE --- */
+#left-pane {
+  width: 45%;
+  min-width: 280px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+#left-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+#tree-container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+/* --- RESIZE HANDLE --- */
+#resize-handle {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background var(--transition);
+  flex-shrink: 0;
+}
+#resize-handle:hover, #resize-handle.active { background: var(--accent); }
+
+/* --- RIGHT PANE --- */
+#right-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#right-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+#detail-container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+/* ============================================================
+   TREE NODES
+   ============================================================ */
+.tree-node {
+  user-select: none;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  padding-left: calc(var(--depth, 0) * 18px + 8px);
+  cursor: pointer;
+  transition: background var(--transition);
+  border-left: 3px solid transparent;
+  min-height: 28px;
+}
+.tree-row:hover { background: var(--bg-hover); }
+.tree-row.selected { background: var(--bg-surface2); border-left-color: var(--accent); }
+
+.tree-toggle {
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--text-dim);
+  transition: transform var(--transition);
+  flex-shrink: 0;
+}
+.tree-toggle.expanded { transform: rotate(90deg); }
+.tree-toggle.leaf { visibility: hidden; }
+
+.tree-icon {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.tree-icon.journey   { background: var(--accent); color: var(--bg); }
+.tree-icon.step      { background: var(--teal); color: var(--bg); }
+.tree-icon.tp        { background: var(--mauve); color: var(--bg); }
+.tree-icon.ct        { background: var(--orange); color: var(--bg); }
+.tree-icon.claim     { background: var(--yellow); color: var(--bg); }
+.tree-icon.subj      { background: var(--pink); color: var(--bg); }
+.tree-icon.rp        { background: var(--green); color: var(--bg); }
+.tree-icon.precond   { background: var(--text-dim); color: var(--bg); }
+
+.tree-label {
+  font-size: 12px;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-label .dim { color: var(--text-dim); font-size: 11px; }
+
+.tree-badges {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.exec-badge {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.exec-badge.success { color: var(--green); }
+.exec-badge.fail    { color: var(--red); }
+.exec-badge.skipped { color: var(--text-dim); }
+
+.source-badge {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-surface2);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+}
+.source-badge.custom { border-color: var(--teal); color: var(--teal); }
+.source-badge.override { border-color: var(--orange); color: var(--orange); }
+.source-badge.builtin { }
+
+.tree-children {
+  display: none;
+}
+.tree-children.expanded {
+  display: block;
+}
+
+/* ============================================================
+   DETAIL PANEL
+   ============================================================ */
+.detail-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.detail-section {
+  margin-bottom: 20px;
+}
+
+.detail-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.detail-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 8px;
+}
+
+.detail-card h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.detail-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+.detail-kv dt { color: var(--text-dim); white-space: nowrap; }
+.detail-kv dd { color: var(--text); word-break: break-all; }
+
+.detail-list {
+  list-style: none;
+  font-size: 12px;
+}
+.detail-list li {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.detail-list li:last-child { border-bottom: none; }
+
+.detail-link {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+}
+.detail-link:hover { text-decoration: underline; }
+
+/* Claims diff */
+.claim-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  border-radius: 3px;
+}
+.claim-row.added   { background: rgba(166,227,161,0.1); }
+.claim-row.removed { background: rgba(243,139,168,0.1); }
+.claim-row.changed { background: rgba(249,226,175,0.1); }
+.claim-row .claim-name { color: var(--text); min-width: 160px; }
+.claim-row .claim-value { color: var(--text-dim); word-break: break-all; }
+.claim-row .claim-prefix {
+  width: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.claim-row.added .claim-prefix { color: var(--green); }
+.claim-row.removed .claim-prefix { color: var(--red); }
+.claim-row.changed .claim-prefix { color: var(--yellow); }
+.claim-row .claim-old { color: var(--red); text-decoration: line-through; margin-right: 6px; }
+.claim-row .claim-new { color: var(--green); }
+.claim-row.unchanged { opacity: 0.5; }
+
+/* XML code block */
+.xml-block {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text);
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+/* Tabs */
+.tab-bar {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.tab-btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-family: var(--font-sans);
+  color: var(--text-dim);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+/* Timeline waterfall */
+.timeline-step {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 2px;
+  align-items: stretch;
+}
+
+.timeline-marker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 24px;
+  flex-shrink: 0;
+}
+
+.timeline-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--border);
+  flex-shrink: 0;
+  z-index: 1;
+}
+.timeline-dot.executed { background: var(--green); }
+.timeline-dot.failed   { background: var(--red); }
+
+.timeline-line {
+  width: 2px;
+  flex: 1;
+  background: var(--border);
+}
+
+.timeline-body {
+  flex: 1;
+  padding: 4px 0 12px;
+}
+
+.timeline-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+/* Tooltip */
+.tooltip {
+  position: fixed;
+  z-index: 9999;
+  background: var(--bg-surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--text);
+  max-width: 400px;
+  pointer-events: none;
+  display: none;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+
+/* JWT */
+.jwt-section { margin-top: 8px; }
+.jwt-header { color: var(--red); }
+.jwt-payload { color: var(--green); }
+.jwt-signature { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- HEADER -->
+  <div id="header">
+    <h1>B2C Policy Visualizer</h1>
+    <div class="header-group">
+      <label>Policy XML:</label>
+      <button class="file-btn" id="btn-xml" onclick="document.getElementById('input-xml').click()">
+        Select Files
+      </button>
+      <input type="file" id="input-xml" accept=".xml" multiple style="display:none">
+      <span id="xml-count"></span>
+    </div>
+    <div class="header-group">
+      <label>Trace JSON:</label>
+      <button class="file-btn" id="btn-trace" onclick="document.getElementById('input-trace').click()">
+        Upload Traces
+      </button>
+      <input type="file" id="input-trace" accept=".json" multiple style="display:none">
+      <span id="trace-count"></span>
+    </div>
+    <div id="status-bar">
+      <div class="spinner" id="spinner"></div>
+      <span id="status-text">No files loaded</span>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <div id="main">
+    <!-- LEFT PANE -->
+    <div id="left-pane">
+      <div id="left-pane-header">
+        <span>Navigation</span>
+      </div>
+      <div id="tree-container">
+        <div class="detail-empty" id="tree-empty">Select policy XML files to begin</div>
+      </div>
+    </div>
+
+    <!-- RESIZE HANDLE -->
+    <div id="resize-handle"></div>
+
+    <!-- RIGHT PANE -->
+    <div id="right-pane">
+      <div id="right-pane-header">
+        <span>Details</span>
+      </div>
+      <div id="detail-container">
+        <div class="detail-empty" id="detail-empty">Select a component from the tree to view details</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOOLTIP -->
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+/* ============================================================
+   GLOBAL STATE
+   ============================================================ */
+const State = {
+  // Raw parsed policies
+  policies: [],       // { policyId, basePolicy, dom, fileName, ... }
+  // Merged/resolved view
+  merged: {
+    userJourneys: {},       // id -> { steps, sourcePolicy, ... }
+    technicalProfiles: {},  // id -> { ...def, sourcePolicy }
+    claimsTransformations: {}, // id -> { ...def, sourcePolicy }
+    claimsSchema: {},       // id -> { ...def, sourcePolicy }
+    contentDefinitions: {}, // id -> { ...def, sourcePolicy }
+    subJourneys: {},        // id -> { ...def, sourcePolicy }
+  },
+  // Inheritance chain
+  policyChain: [],  // ordered from base to leaf
+  policyMap: {},    // policyId -> policy object
+
+  // Traces
+  traces: null,  // parsed trace object
+  traceEvents: [],
+  correlationId: null,
+
+  // UI
+  selectedNode: null,
+  expandedNodes: new Set(),
+};
+
+const NS = 'http://schemas.microsoft.com/online/cpim/schemas/2013/06';
+
+/* ============================================================
+   UTILITY FUNCTIONS
+   ============================================================ */
+function qs(sel, el) { return (el || document).querySelector(sel); }
+function qsa(sel, el) { return Array.from((el || document).querySelectorAll(sel)); }
+function escHtml(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function setStatus(text, loading) {
+  qs('#status-text').textContent = text;
+  qs('#spinner').style.display = loading ? 'block' : 'none';
+}
+
+function decodeJwt(token) {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const header = JSON.parse(atob(parts[0].replace(/-/g,'+').replace(/_/g,'/')));
+    const payload = JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/')));
+    return { header, payload, raw: token };
+  } catch (e) { return null; }
+}
+
+function getNsEls(parent, tagName) {
+  return Array.from(parent.getElementsByTagNameNS(NS, tagName));
+}
+
+function getAttr(el, name) {
+  return el ? (el.getAttribute(name) || '') : '';
+}
+
+function getChildText(parent, tagName) {
+  const el = parent.getElementsByTagNameNS(NS, tagName)[0];
+  return el ? el.textContent.trim() : '';
+}
+
+function xmlToString(el) {
+  const s = new XMLSerializer();
+  let str = s.serializeToString(el);
+  // Pretty-print basic
+  str = str.replace(/xmlns="[^"]*"\s*/g, '');
+  return str;
+}
+
+function prettyXml(xml) {
+  let formatted = '';
+  let indent = 0;
+  const lines = xml.replace(/></g, '>\n<').split('\n');
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('</')) indent = Math.max(0, indent - 1);
+    formatted += '  '.repeat(indent) + trimmed + '\n';
+    if (trimmed.startsWith('<') && !trimmed.startsWith('</') && !trimmed.endsWith('/>') && !trimmed.includes('</')) {
+      indent++;
+    }
+  }
+  return formatted;
+}
+
+/* ============================================================
+   XML POLICY PARSER
+   ============================================================ */
+function parsePolicy(xmlDoc, fileName) {
+  const root = xmlDoc.documentElement;
+  const policyId = getAttr(root, 'PolicyId');
+  const tenantId = getAttr(root, 'TenantId');
+
+  // BasePolicy
+  const basePolicyEl = getNsEls(root, 'BasePolicy')[0];
+  let basePolicy = null;
+  if (basePolicyEl) {
+    basePolicy = getChildText(basePolicyEl, 'PolicyId');
+  }
+
+  // ClaimsSchema
+  const claimsSchema = {};
+  for (const ct of getNsEls(root, 'ClaimType')) {
+    const id = getAttr(ct, 'Id');
+    claimsSchema[id] = {
+      id,
+      displayName: getChildText(ct, 'DisplayName'),
+      dataType: getChildText(ct, 'DataType'),
+      userInputType: getChildText(ct, 'UserInputType'),
+      sourcePolicy: policyId,
+      xml: ct,
+    };
+  }
+
+  // ClaimsTransformations
+  const claimsTransformations = {};
+  for (const ctEl of getNsEls(root, 'ClaimsTransformation')) {
+    const id = getAttr(ctEl, 'Id');
+    const method = getAttr(ctEl, 'TransformationMethod');
+    const inputClaims = [];
+    for (const ic of getNsEls(ctEl, 'InputClaim')) {
+      inputClaims.push({
+        claimTypeReferenceId: getAttr(ic, 'ClaimTypeReferenceId'),
+        transformationClaimType: getAttr(ic, 'TransformationClaimType'),
+      });
+    }
+    const inputParams = [];
+    for (const ip of getNsEls(ctEl, 'InputParameter')) {
+      inputParams.push({
+        id: getAttr(ip, 'Id'),
+        dataType: getAttr(ip, 'DataType'),
+        value: getAttr(ip, 'Value'),
+      });
+    }
+    const outputClaims = [];
+    for (const oc of getNsEls(ctEl, 'OutputClaim')) {
+      outputClaims.push({
+        claimTypeReferenceId: getAttr(oc, 'ClaimTypeReferenceId'),
+        transformationClaimType: getAttr(oc, 'TransformationClaimType'),
+      });
+    }
+    claimsTransformations[id] = {
+      id, method, inputClaims, inputParams, outputClaims,
+      sourcePolicy: policyId, xml: ctEl,
+    };
+  }
+
+  // ContentDefinitions
+  const contentDefinitions = {};
+  for (const cd of getNsEls(root, 'ContentDefinition')) {
+    const id = getAttr(cd, 'Id');
+    contentDefinitions[id] = {
+      id,
+      loadUri: getChildText(cd, 'LoadUri'),
+      dataUri: getChildText(cd, 'DataUri'),
+      sourcePolicy: policyId,
+      xml: cd,
+    };
+  }
+
+  // TechnicalProfiles (from ClaimsProviders)
+  const technicalProfiles = {};
+  for (const tp of getNsEls(root, 'TechnicalProfile')) {
+    const id = getAttr(tp, 'Id');
+    if (!id) continue;
+    const parent = tp.parentElement;
+    // Skip if this is RelyingParty TP (handle separately)
+    let claimsProviderName = '';
+    // Walk up to find ClaimsProvider
+    let node = tp.parentElement;
+    while (node) {
+      if (node.localName === 'ClaimsProvider') {
+        const dn = node.getElementsByTagNameNS(NS, 'DisplayName')[0];
+        claimsProviderName = dn ? dn.textContent.trim() : '';
+        break;
+      }
+      if (node.localName === 'RelyingParty') {
+        claimsProviderName = 'RelyingParty';
+        break;
+      }
+      node = node.parentElement;
+    }
+
+    const displayName = getChildText(tp, 'DisplayName');
+    const protocolEl = getNsEls(tp, 'Protocol')[0];
+    const protocol = protocolEl ? getAttr(protocolEl, 'Name') : '';
+    const handler = getAttr(protocolEl || tp, 'Handler') || '';
+
+    // Metadata
+    const metadata = {};
+    for (const item of getNsEls(tp, 'Item')) {
+      const key = getAttr(item, 'Key');
+      if (key) metadata[key] = item.textContent.trim();
+    }
+
+    // Input/Output claims
+    const inputClaims = [];
+    const inputClaimsContainer = tp.getElementsByTagNameNS(NS, 'InputClaims')[0];
+    if (inputClaimsContainer) {
+      for (const ic of getNsEls(inputClaimsContainer, 'InputClaim')) {
+        inputClaims.push({
+          claimTypeReferenceId: getAttr(ic, 'ClaimTypeReferenceId'),
+          partnerClaimType: getAttr(ic, 'PartnerClaimType'),
+          defaultValue: getAttr(ic, 'DefaultValue'),
+          required: getAttr(ic, 'Required'),
+        });
+      }
+    }
+
+    const outputClaims = [];
+    const outputClaimsContainer = tp.getElementsByTagNameNS(NS, 'OutputClaims')[0];
+    if (outputClaimsContainer) {
+      for (const oc of getNsEls(outputClaimsContainer, 'OutputClaim')) {
+        outputClaims.push({
+          claimTypeReferenceId: getAttr(oc, 'ClaimTypeReferenceId'),
+          partnerClaimType: getAttr(oc, 'PartnerClaimType'),
+          defaultValue: getAttr(oc, 'DefaultValue'),
+          required: getAttr(oc, 'Required'),
+          alwaysUseDefaultValue: getAttr(oc, 'AlwaysUseDefaultValue'),
+        });
+      }
+    }
+
+    // Input/Output claims transformations
+    const inputClaimsTransformations = [];
+    for (const ict of getNsEls(tp, 'InputClaimsTransformation')) {
+      inputClaimsTransformations.push(getAttr(ict, 'ReferenceId'));
+    }
+    const outputClaimsTransformations = [];
+    for (const oct of getNsEls(tp, 'OutputClaimsTransformation')) {
+      outputClaimsTransformations.push(getAttr(oct, 'ReferenceId'));
+    }
+
+    // Validation technical profiles
+    const validationTechnicalProfiles = [];
+    for (const vtp of getNsEls(tp, 'ValidationTechnicalProfile')) {
+      validationTechnicalProfiles.push({
+        referenceId: getAttr(vtp, 'ReferenceId'),
+        continueOnError: getAttr(vtp, 'ContinueOnError'),
+      });
+    }
+
+    // IncludeTechnicalProfile
+    const includeTP = getNsEls(tp, 'IncludeTechnicalProfile')[0];
+    const includeTechnicalProfile = includeTP ? getAttr(includeTP, 'ReferenceId') : '';
+
+    technicalProfiles[id] = {
+      id, displayName, protocol, handler, metadata,
+      inputClaims, outputClaims,
+      inputClaimsTransformations, outputClaimsTransformations,
+      validationTechnicalProfiles, includeTechnicalProfile,
+      claimsProviderName,
+      sourcePolicy: policyId,
+      xml: tp,
+    };
+  }
+
+  // UserJourneys
+  const userJourneys = {};
+  for (const uj of getNsEls(root, 'UserJourney')) {
+    const id = getAttr(uj, 'Id');
+    const steps = [];
+    for (const os of getNsEls(uj, 'OrchestrationStep')) {
+      const stepOrder = parseInt(getAttr(os, 'Order'), 10);
+      const stepType = getAttr(os, 'Type');
+      const contentDefRef = getAttr(os, 'ContentDefinitionReferenceId');
+
+      // Preconditions
+      const preconditions = [];
+      for (const pc of getNsEls(os, 'Precondition')) {
+        const type = getAttr(pc, 'Type');
+        const executeActionsIf = getAttr(pc, 'ExecuteActionsIf');
+        const values = [];
+        for (const v of getNsEls(pc, 'Value')) {
+          values.push(v.textContent.trim());
+        }
+        const actions = [];
+        for (const a of getNsEls(pc, 'Action')) {
+          actions.push(a.textContent.trim());
+        }
+        preconditions.push({ type, executeActionsIf, values, actions });
+      }
+
+      // ClaimsExchanges
+      const claimsExchanges = [];
+      for (const ce of getNsEls(os, 'ClaimsExchange')) {
+        claimsExchanges.push({
+          id: getAttr(ce, 'Id'),
+          technicalProfileReferenceId: getAttr(ce, 'TechnicalProfileReferenceId'),
+        });
+      }
+
+      // SendClaims TP
+      const sendClaimsEl = getNsEls(os, 'JourneyActions')[0];
+      let sendClaimsTP = '';
+      // Check for CpimIssuerTechnicalProfileReferenceId attribute on step
+      sendClaimsTP = getAttr(os, 'CpimIssuerTechnicalProfileReferenceId');
+
+      // InvokeSubJourney
+      const invokeSubEl = getNsEls(os, 'InvokeSubJourney')[0];
+      let invokeSubJourney = '';
+      if (invokeSubEl) {
+        invokeSubJourney = getAttr(invokeSubEl, 'PartnerSubJourneyReferenceId');
+      }
+
+      // ClaimsProviderSelections
+      const claimsProviderSelections = [];
+      for (const cps of getNsEls(os, 'ClaimsProviderSelection')) {
+        claimsProviderSelections.push({
+          targetClaimsExchangeId: getAttr(cps, 'TargetClaimsExchangeId'),
+          validationClaimsExchangeId: getAttr(cps, 'ValidationClaimsExchangeId'),
+        });
+      }
+
+      steps.push({
+        order: stepOrder,
+        type: stepType,
+        contentDefinitionReferenceId: contentDefRef,
+        preconditions,
+        claimsExchanges,
+        claimsProviderSelections,
+        sendClaimsTP,
+        invokeSubJourney,
+        xml: os,
+      });
+    }
+
+    userJourneys[id] = {
+      id, steps,
+      sourcePolicy: policyId,
+      xml: uj,
+    };
+  }
+
+  // SubJourneys
+  const subJourneys = {};
+  for (const sj of getNsEls(root, 'SubJourney')) {
+    const id = getAttr(sj, 'Id');
+    const sjType = getAttr(sj, 'Type');
+    const steps = [];
+    for (const os of getNsEls(sj, 'OrchestrationStep')) {
+      const stepOrder = parseInt(getAttr(os, 'Order'), 10);
+      const stepType = getAttr(os, 'Type');
+
+      const preconditions = [];
+      for (const pc of getNsEls(os, 'Precondition')) {
+        const type = getAttr(pc, 'Type');
+        const executeActionsIf = getAttr(pc, 'ExecuteActionsIf');
+        const values = [];
+        for (const v of getNsEls(pc, 'Value')) values.push(v.textContent.trim());
+        const actions = [];
+        for (const a of getNsEls(pc, 'Action')) actions.push(a.textContent.trim());
+        preconditions.push({ type, executeActionsIf, values, actions });
+      }
+
+      const claimsExchanges = [];
+      for (const ce of getNsEls(os, 'ClaimsExchange')) {
+        claimsExchanges.push({
+          id: getAttr(ce, 'Id'),
+          technicalProfileReferenceId: getAttr(ce, 'TechnicalProfileReferenceId'),
+        });
+      }
+
+      steps.push({
+        order: stepOrder,
+        type: stepType,
+        preconditions,
+        claimsExchanges,
+        xml: os,
+      });
+    }
+    subJourneys[id] = { id, type: sjType, steps, sourcePolicy: policyId, xml: sj };
+  }
+
+  // RelyingParty
+  let relyingParty = null;
+  const rpEl = getNsEls(root, 'RelyingParty')[0];
+  if (rpEl) {
+    const dujEl = getNsEls(rpEl, 'DefaultUserJourney')[0];
+    const defaultUserJourney = dujEl ? getAttr(dujEl, 'ReferenceId') : '';
+    const rpTP = getNsEls(rpEl, 'TechnicalProfile')[0];
+    const endpoints = [];
+    for (const ep of getNsEls(rpEl, 'Endpoint')) {
+      endpoints.push({
+        id: getAttr(ep, 'Id'),
+        userJourneyReferenceId: getAttr(ep, 'UserJourneyReferenceId'),
+      });
+    }
+    relyingParty = {
+      defaultUserJourney,
+      endpoints,
+      technicalProfileId: rpTP ? getAttr(rpTP, 'Id') : '',
+      sourcePolicy: policyId,
+    };
+  }
+
+  return {
+    policyId,
+    tenantId,
+    basePolicy,
+    fileName,
+    dom: xmlDoc,
+    claimsSchema,
+    claimsTransformations,
+    contentDefinitions,
+    technicalProfiles,
+    userJourneys,
+    subJourneys,
+    relyingParty,
+  };
+}
+
+/* ============================================================
+   POLICY INHERITANCE / MERGE
+   ============================================================ */
+function buildPolicyChain(policies) {
+  const map = {};
+  for (const p of policies) {
+    map[p.policyId.toLowerCase()] = p;
+  }
+
+  // Find root (no base)
+  const roots = policies.filter(p => !p.basePolicy || !map[p.basePolicy.toLowerCase()]);
+  // Build chain(s)
+  const chains = [];
+  const visited = new Set();
+
+  function walk(policy, chain) {
+    if (visited.has(policy.policyId.toLowerCase())) return;
+    visited.add(policy.policyId.toLowerCase());
+    chain.push(policy);
+    // Find children
+    for (const p of policies) {
+      if (p.basePolicy && p.basePolicy.toLowerCase() === policy.policyId.toLowerCase()) {
+        walk(p, chain);
+      }
+    }
+  }
+
+  for (const root of roots) {
+    const chain = [];
+    walk(root, chain);
+    chains.push(chain);
+  }
+
+  // Flatten all chains; use the longest
+  State.policyChain = chains.length > 0 ? chains.reduce((a, b) => a.length >= b.length ? a : b, []) : policies;
+  // Include all policies
+  const allInChain = new Set(State.policyChain.map(p => p.policyId));
+  for (const p of policies) {
+    if (!allInChain.has(p.policyId)) State.policyChain.push(p);
+  }
+
+  State.policyMap = {};
+  for (const p of State.policyChain) {
+    State.policyMap[p.policyId.toLowerCase()] = p;
+  }
+}
+
+function mergePolicies() {
+  const merged = {
+    userJourneys: {},
+    technicalProfiles: {},
+    claimsTransformations: {},
+    claimsSchema: {},
+    contentDefinitions: {},
+    subJourneys: {},
+  };
+
+  // Process in chain order (base first)
+  for (const policy of State.policyChain) {
+    // Merge claims schema
+    for (const [id, def] of Object.entries(policy.claimsSchema)) {
+      const existing = merged.claimsSchema[id];
+      if (existing) {
+        merged.claimsSchema[id] = { ...existing, ...def, overrides: existing.sourcePolicy, mergeType: 'replace' };
+      } else {
+        merged.claimsSchema[id] = { ...def };
+      }
+    }
+
+    // Merge claims transformations
+    for (const [id, def] of Object.entries(policy.claimsTransformations)) {
+      const existing = merged.claimsTransformations[id];
+      if (existing) {
+        merged.claimsTransformations[id] = { ...existing, ...def, overrides: existing.sourcePolicy, mergeType: 'replace' };
+      } else {
+        merged.claimsTransformations[id] = { ...def };
+      }
+    }
+
+    // Merge content definitions
+    for (const [id, def] of Object.entries(policy.contentDefinitions)) {
+      const existing = merged.contentDefinitions[id];
+      if (existing) {
+        merged.contentDefinitions[id] = { ...existing, ...def, overrides: existing.sourcePolicy, mergeType: 'replace' };
+      } else {
+        merged.contentDefinitions[id] = { ...def };
+      }
+    }
+
+    // Merge technical profiles
+    for (const [id, def] of Object.entries(policy.technicalProfiles)) {
+      const existing = merged.technicalProfiles[id];
+      if (existing) {
+        // TP merge: child extends parent (merge metadata, input/output claims, etc.)
+        const mergedTP = { ...existing };
+        mergedTP.overrides = existing.sourcePolicy;
+        mergedTP.mergeType = 'merge';
+        mergedTP.sourcePolicy = def.sourcePolicy;
+        mergedTP.xml = def.xml;
+        if (def.protocol) mergedTP.protocol = def.protocol;
+        if (def.displayName) mergedTP.displayName = def.displayName;
+        // Merge metadata
+        mergedTP.metadata = { ...existing.metadata, ...def.metadata };
+        // Extend claims arrays
+        if (def.inputClaims.length > 0) mergedTP.inputClaims = def.inputClaims;
+        if (def.outputClaims.length > 0) mergedTP.outputClaims = def.outputClaims;
+        if (def.inputClaimsTransformations.length > 0) mergedTP.inputClaimsTransformations = def.inputClaimsTransformations;
+        if (def.outputClaimsTransformations.length > 0) mergedTP.outputClaimsTransformations = def.outputClaimsTransformations;
+        if (def.validationTechnicalProfiles.length > 0) mergedTP.validationTechnicalProfiles = def.validationTechnicalProfiles;
+        if (def.includeTechnicalProfile) mergedTP.includeTechnicalProfile = def.includeTechnicalProfile;
+        mergedTP.claimsProviderName = def.claimsProviderName || existing.claimsProviderName;
+        merged.technicalProfiles[id] = mergedTP;
+      } else {
+        merged.technicalProfiles[id] = { ...def };
+      }
+    }
+
+    // User journeys: child replaces entire journey if same ID
+    for (const [id, def] of Object.entries(policy.userJourneys)) {
+      const existing = merged.userJourneys[id];
+      if (existing) {
+        merged.userJourneys[id] = { ...def, overrides: existing.sourcePolicy, mergeType: 'replace' };
+      } else {
+        merged.userJourneys[id] = { ...def };
+      }
+    }
+
+    // Sub journeys
+    for (const [id, def] of Object.entries(policy.subJourneys)) {
+      const existing = merged.subJourneys[id];
+      if (existing) {
+        merged.subJourneys[id] = { ...def, overrides: existing.sourcePolicy, mergeType: 'replace' };
+      } else {
+        merged.subJourneys[id] = { ...def };
+      }
+    }
+  }
+
+  State.merged = merged;
+}
+
+/* ============================================================
+   TRACE PARSER
+   ============================================================ */
+function parseTraces(traceFiles) {
+  const allEvents = [];
+  let correlationId = null;
+  const warnings = [];
+
+  for (const tf of traceFiles) {
+    const data = tf.data;
+    if (!Array.isArray(data)) {
+      warnings.push(`${tf.name}: Not a valid trace array`);
+      continue;
+    }
+
+    // Find headers
+    const headers = data.find(e => e.Kind === 'Headers');
+    if (headers && headers.Content) {
+      const cid = headers.Content.CorrelationId;
+      if (!correlationId) {
+        correlationId = cid;
+      } else if (cid && cid !== correlationId) {
+        warnings.push(`${tf.name}: Different CorrelationId (${cid} vs ${correlationId})`);
+      }
+    }
+
+    // Extract event info
+    const event = {
+      fileName: tf.name,
+      raw: data,
+      headers: headers ? headers.Content : {},
+      eventName: '',
+      orchStep: null,
+      orchIdx: null,
+      claims: {},
+      claimsSnapshots: [],
+      technicalProfile: '',
+      handlerResults: [],
+      recorderRecords: [],
+      transitions: [],
+      timestamp: null,
+      saaClaimsJwt: null,
+      validationRequest: null,
+      validationResponse: null,
+    };
+
+    event.eventName = event.headers.EventInstance ? event.headers.EventInstance.replace('Event:', '') : '';
+
+    for (const entry of data) {
+      if (entry.Kind === 'Transition' && entry.Content) {
+        event.transitions.push(entry.Content);
+      }
+
+      if (entry.Kind === 'HandlerResult' && entry.Content) {
+        const hr = entry.Content;
+        event.handlerResults.push(hr);
+
+        if (hr.Statebag) {
+          const sb = hr.Statebag;
+          // Extract ORCH_CS
+          if (sb.ORCH_CS) {
+            event.orchStep = parseInt(sb.ORCH_CS.v || sb.ORCH_CS, 10);
+          }
+          if (sb.ORCH_IDX) {
+            event.orchIdx = parseInt(sb.ORCH_IDX.v || sb.ORCH_IDX, 10);
+          }
+          // Extract Complex-CLMS
+          if (sb['Complex-CLMS']) {
+            const clms = sb['Complex-CLMS'];
+            event.claims = { ...event.claims, ...clms };
+            event.claimsSnapshots.push({ ...clms });
+          }
+          // Extract TAGE (target entity / technical profile exchange)
+          if (sb.TAGE) {
+            const tage = sb.TAGE.v || sb.TAGE;
+            if (tage) event.technicalProfile = tage;
+          }
+          // CTP
+          if (sb.CTP) {
+            const ctp = sb.CTP.v || sb.CTP;
+            if (ctp && !event.currentTP) event.currentTP = ctp;
+          }
+          // SE
+          if (sb.SE) {
+            event.sessionEntity = sb.SE.v || sb.SE;
+          }
+          // EID
+          if (sb.EID) {
+            event.elementId = sb.EID.v || sb.EID;
+          }
+          // SAA-Claims
+          if (sb['SAA-Claims']) {
+            const saa = sb['SAA-Claims'];
+            const jwtStr = (saa.Value || saa.v || '').split(';')[0];
+            if (jwtStr) {
+              event.saaClaimsJwt = decodeJwt(jwtStr);
+            }
+          }
+          // ValidationRequest
+          if (sb['ValidationRequest']) {
+            const vr = sb['ValidationRequest'];
+            event.validationRequest = vr.Value || vr.v || '';
+          }
+          // ValidationResponse
+          if (sb['ValidationResponse']) {
+            const vr = sb['ValidationResponse'];
+            event.validationResponse = vr.Value || vr.v || '';
+          }
+          // Timestamp from any entry
+          for (const [k, v] of Object.entries(sb)) {
+            if (v && v.c && !event.timestamp) {
+              event.timestamp = v.c;
+            }
+          }
+        }
+
+        if (hr.RecorderRecord) {
+          event.recorderRecords.push(hr.RecorderRecord);
+        }
+      }
+    }
+
+    allEvents.push(event);
+  }
+
+  // Sort events by timestamp
+  allEvents.sort((a, b) => {
+    if (!a.timestamp && !b.timestamp) return 0;
+    if (!a.timestamp) return -1;
+    if (!b.timestamp) return 1;
+    return new Date(a.timestamp) - new Date(b.timestamp);
+  });
+
+  State.traceEvents = allEvents;
+  State.correlationId = correlationId;
+
+  return { events: allEvents, correlationId, warnings };
+}
+
+/* ============================================================
+   TRACE-TO-POLICY CORRELATION
+   ============================================================ */
+function correlateTraces() {
+  if (!State.traceEvents.length) return;
+
+  // Build step execution map: orchStep -> { events, claims, status }
+  const stepMap = {};
+
+  for (const event of State.traceEvents) {
+    if (event.orchStep == null) continue;
+    const step = event.orchStep;
+    if (!stepMap[step]) {
+      stepMap[step] = {
+        events: [],
+        claimsBefore: null,
+        claimsAfter: null,
+        status: 'executed',
+        technicalProfiles: [],
+        recorderRecords: [],
+      };
+    }
+    stepMap[step].events.push(event);
+
+    // Track claims evolution
+    if (event.claimsSnapshots.length > 0) {
+      if (!stepMap[step].claimsBefore) {
+        stepMap[step].claimsBefore = { ...event.claimsSnapshots[0] };
+      }
+      stepMap[step].claimsAfter = { ...event.claimsSnapshots[event.claimsSnapshots.length - 1] };
+    }
+
+    // Track TPs
+    if (event.technicalProfile) {
+      if (!stepMap[step].technicalProfiles.includes(event.technicalProfile)) {
+        stepMap[step].technicalProfiles.push(event.technicalProfile);
+      }
+    }
+    if (event.currentTP) {
+      const tpName = event.currentTP.split(':')[0];
+      if (!stepMap[step].technicalProfiles.includes(tpName)) {
+        stepMap[step].technicalProfiles.push(tpName);
+      }
+    }
+
+    // Recorder records
+    stepMap[step].recorderRecords.push(...event.recorderRecords);
+
+    // Check for failures
+    for (const hr of event.handlerResults) {
+      if (hr.Result === false && hr.PredicateResult !== 'False') {
+        // Could be a failure
+      }
+    }
+  }
+
+  State.traceStepMap = stepMap;
+
+  // Build claim timeline: ordered steps with claim diffs
+  const stepNumbers = Object.keys(stepMap).map(Number).sort((a, b) => a - b);
+  const timeline = [];
+  let prevClaims = {};
+
+  for (const stepNum of stepNumbers) {
+    const stepData = stepMap[stepNum];
+    const currentClaims = stepData.claimsAfter || stepData.claimsBefore || {};
+    const diff = computeClaimDiff(prevClaims, currentClaims);
+    timeline.push({
+      step: stepNum,
+      claims: { ...currentClaims },
+      claimsBefore: { ...prevClaims },
+      diff,
+      events: stepData.events,
+      technicalProfiles: stepData.technicalProfiles,
+      status: stepData.status,
+      recorderRecords: stepData.recorderRecords,
+    });
+    prevClaims = { ...currentClaims };
+  }
+
+  State.traceTimeline = timeline;
+}
+
+function computeClaimDiff(before, after) {
+  const diff = { added: {}, removed: {}, changed: {}, unchanged: {} };
+  const allKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
+
+  for (const key of allKeys) {
+    const bVal = before[key];
+    const aVal = after[key];
+
+    if (bVal === undefined && aVal !== undefined) {
+      diff.added[key] = aVal;
+    } else if (bVal !== undefined && aVal === undefined) {
+      diff.removed[key] = bVal;
+    } else if (bVal !== aVal) {
+      diff.changed[key] = { old: bVal, new: aVal };
+    } else {
+      diff.unchanged[key] = aVal;
+    }
+  }
+
+  return diff;
+}
+
+/* ============================================================
+   TREE RENDERING
+   ============================================================ */
+function renderTree() {
+  const container = qs('#tree-container');
+  container.innerHTML = '';
+
+  const merged = State.merged;
+  const journeys = Object.values(merged.userJourneys);
+
+  if (journeys.length === 0) {
+    container.innerHTML = '<div class="detail-empty">No user journeys found in loaded policies</div>';
+    return;
+  }
+
+  // Find relying parties
+  const rpPolicies = State.policyChain.filter(p => p.relyingParty);
+
+  // Render RP section if exists
+  if (rpPolicies.length > 0) {
+    const rpSection = createTreeSection('Relying Parties', 'rp');
+    for (const rp of rpPolicies) {
+      const rpNode = createRPNode(rp);
+      rpSection.childContainer.appendChild(rpNode);
+    }
+    container.appendChild(rpSection.el);
+  }
+
+  // Render User Journeys
+  const ujSection = createTreeSection('User Journeys', 'journey');
+  for (const uj of journeys) {
+    const ujNode = createJourneyNode(uj);
+    ujSection.childContainer.appendChild(ujNode);
+  }
+  container.appendChild(ujSection.el);
+
+  // Render SubJourneys
+  const subJourneys = Object.values(merged.subJourneys);
+  if (subJourneys.length > 0) {
+    const sjSection = createTreeSection('Sub Journeys', 'subj');
+    for (const sj of subJourneys) {
+      const sjNode = createSubJourneyNode(sj);
+      sjSection.childContainer.appendChild(sjNode);
+    }
+    container.appendChild(sjSection.el);
+  }
+
+  // Auto-expand if trace loaded
+  if (State.traceEvents.length > 0) {
+    autoExpandTracedJourney();
+  }
+}
+
+function createTreeSection(title, iconClass) {
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+  const nodeId = 'section-' + title.replace(/\s/g, '-');
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', '0');
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle expanded';
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon ' + iconClass;
+  icon.textContent = title[0];
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  label.innerHTML = `<strong>${escHtml(title)}</strong>`;
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  node.appendChild(row);
+
+  const children = document.createElement('div');
+  children.className = 'tree-children expanded';
+  node.appendChild(children);
+
+  row.addEventListener('click', () => {
+    const isExpanded = toggle.classList.contains('expanded');
+    toggle.classList.toggle('expanded');
+    children.classList.toggle('expanded');
+  });
+
+  return { el: node, childContainer: children };
+}
+
+function createRPNode(policy) {
+  const rp = policy.relyingParty;
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', '1');
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle';
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon rp';
+  icon.textContent = 'R';
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  label.innerHTML = `${escHtml(policy.policyId)} <span class="dim">\u2192 ${escHtml(rp.defaultUserJourney)}</span>`;
+
+  const badges = document.createElement('span');
+  badges.className = 'tree-badges';
+  badges.innerHTML = `<span class="source-badge custom">${escHtml(policy.fileName)}</span>`;
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  row.appendChild(badges);
+  node.appendChild(row);
+
+  // Children: endpoints, TP
+  const children = document.createElement('div');
+  children.className = 'tree-children';
+
+  // Default journey link
+  const djRow = createSimpleLeaf(2, 'journey', 'J', `Default Journey: ${rp.defaultUserJourney}`, () => {
+    const uj = State.merged.userJourneys[rp.defaultUserJourney];
+    if (uj) showJourneyDetail(uj);
+  });
+  children.appendChild(djRow);
+
+  // Endpoints
+  for (const ep of rp.endpoints) {
+    const epRow = createSimpleLeaf(2, 'step', 'E', `${ep.id} \u2192 ${ep.userJourneyReferenceId}`, () => {
+      const uj = State.merged.userJourneys[ep.userJourneyReferenceId];
+      if (uj) showJourneyDetail(uj);
+    });
+    children.appendChild(epRow);
+  }
+
+  node.appendChild(children);
+
+  row.addEventListener('click', (e) => {
+    toggle.classList.toggle('expanded');
+    children.classList.toggle('expanded');
+    selectNode(row, () => showRPDetail(policy));
+  });
+
+  return node;
+}
+
+function createJourneyNode(uj) {
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+  node.dataset.journeyId = uj.id;
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', '1');
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle';
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon journey';
+  icon.textContent = 'J';
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  label.innerHTML = escHtml(uj.id);
+
+  const badges = document.createElement('span');
+  badges.className = 'tree-badges';
+  const srcBadge = getSourceBadge(uj);
+  if (srcBadge) badges.appendChild(srcBadge);
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  row.appendChild(badges);
+  node.appendChild(row);
+
+  // Children: orchestration steps
+  const children = document.createElement('div');
+  children.className = 'tree-children';
+
+  for (const step of uj.steps) {
+    const stepNode = createStepNode(step, uj);
+    children.appendChild(stepNode);
+  }
+
+  node.appendChild(children);
+
+  row.addEventListener('click', () => {
+    toggle.classList.toggle('expanded');
+    children.classList.toggle('expanded');
+    selectNode(row, () => showJourneyDetail(uj));
+  });
+
+  // Setup tooltip
+  setupTooltip(row, () => `${uj.id} (${uj.steps.length} steps) - Source: ${uj.sourcePolicy}`);
+
+  return node;
+}
+
+function createStepNode(step, uj) {
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', '2');
+
+  const hasChildren = step.claimsExchanges.length > 0 || step.invokeSubJourney || step.sendClaimsTP;
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle' + (hasChildren ? '' : ' leaf');
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon step';
+  icon.textContent = step.order;
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  let labelText = `Step ${step.order}: ${step.type}`;
+  if (step.claimsExchanges.length === 1) {
+    labelText += ` <span class="dim">${escHtml(step.claimsExchanges[0].technicalProfileReferenceId)}</span>`;
+  }
+  if (step.sendClaimsTP) {
+    labelText += ` <span class="dim">${escHtml(step.sendClaimsTP)}</span>`;
+  }
+  if (step.invokeSubJourney) {
+    labelText += ` <span class="dim">\u2192 ${escHtml(step.invokeSubJourney)}</span>`;
+  }
+  label.innerHTML = labelText;
+
+  const badges = document.createElement('span');
+  badges.className = 'tree-badges';
+
+  // Execution status from traces
+  if (State.traceStepMap) {
+    const traceData = State.traceStepMap[step.order];
+    if (traceData) {
+      const badge = document.createElement('span');
+      badge.className = 'exec-badge success';
+      badge.textContent = '\u2713';
+      badges.appendChild(badge);
+    }
+  }
+
+  // Precondition indicator
+  if (step.preconditions.length > 0) {
+    const pcBadge = document.createElement('span');
+    pcBadge.className = 'source-badge';
+    pcBadge.textContent = `${step.preconditions.length} cond`;
+    pcBadge.title = step.preconditions.map(pc =>
+      `${pc.type}: ${pc.values.join(', ')} → ${pc.actions.join(', ')}`
+    ).join('\n');
+    badges.appendChild(pcBadge);
+  }
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  row.appendChild(badges);
+  node.appendChild(row);
+
+  // Children: technical profiles from claims exchanges
+  const children = document.createElement('div');
+  children.className = 'tree-children';
+
+  // Preconditions
+  for (const pc of step.preconditions) {
+    const pcNode = createSimpleLeaf(3, 'precond', '?',
+      `If ${pc.type}(${pc.values.join(', ')}) = ${pc.executeActionsIf} → ${pc.actions.join(', ')}`,
+      () => showPreconditionDetail(pc, step)
+    );
+    children.appendChild(pcNode);
+  }
+
+  // Claims exchanges
+  for (const ce of step.claimsExchanges) {
+    const tp = State.merged.technicalProfiles[ce.technicalProfileReferenceId];
+    const tpNode = createTPLeaf(3, ce.technicalProfileReferenceId, tp);
+    children.appendChild(tpNode);
+  }
+
+  // Send claims TP
+  if (step.sendClaimsTP) {
+    const tp = State.merged.technicalProfiles[step.sendClaimsTP];
+    const tpNode = createTPLeaf(3, step.sendClaimsTP, tp);
+    children.appendChild(tpNode);
+  }
+
+  // InvokeSubJourney
+  if (step.invokeSubJourney) {
+    const sj = State.merged.subJourneys[step.invokeSubJourney];
+    const sjLeaf = createSimpleLeaf(3, 'subj', 'S', `SubJourney: ${step.invokeSubJourney}`, () => {
+      if (sj) showSubJourneyDetail(sj);
+    });
+    children.appendChild(sjLeaf);
+  }
+
+  node.appendChild(children);
+
+  row.addEventListener('click', () => {
+    if (hasChildren) {
+      toggle.classList.toggle('expanded');
+      children.classList.toggle('expanded');
+    }
+    selectNode(row, () => showStepDetail(step, uj));
+  });
+
+  // Tooltip
+  setupTooltip(row, () => {
+    let tip = `Step ${step.order}: ${step.type}`;
+    if (step.claimsExchanges.length > 0) {
+      tip += '\nTPs: ' + step.claimsExchanges.map(ce => ce.technicalProfileReferenceId).join(', ');
+    }
+    return tip;
+  });
+
+  return node;
+}
+
+function createTPLeaf(depth, tpId, tp) {
+  const isCustom = tp && tp.sourcePolicy;
+  const isBuiltin = !tp;
+
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', String(depth));
+
+  const hasChildren = tp && (
+    tp.validationTechnicalProfiles.length > 0 ||
+    tp.inputClaimsTransformations.length > 0 ||
+    tp.outputClaimsTransformations.length > 0
+  );
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle' + (hasChildren ? '' : ' leaf');
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon tp';
+  icon.textContent = 'T';
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  let labelHtml = escHtml(tpId);
+  if (tp && tp.protocol) {
+    labelHtml += ` <span class="dim">[${escHtml(tp.protocol)}]</span>`;
+  }
+  label.innerHTML = labelHtml;
+
+  const badges = document.createElement('span');
+  badges.className = 'tree-badges';
+
+  if (isBuiltin) {
+    const b = document.createElement('span');
+    b.className = 'source-badge builtin';
+    b.textContent = 'built-in';
+    badges.appendChild(b);
+  } else {
+    const srcBadge = getSourceBadge(tp);
+    if (srcBadge) badges.appendChild(srcBadge);
+  }
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  row.appendChild(badges);
+  node.appendChild(row);
+
+  // Children
+  if (hasChildren) {
+    const children = document.createElement('div');
+    children.className = 'tree-children';
+
+    // Input CT
+    for (const ctId of (tp.inputClaimsTransformations || [])) {
+      const ct = State.merged.claimsTransformations[ctId];
+      const ctLeaf = createSimpleLeaf(depth + 1, 'ct', 'C',
+        `Input CT: ${ctId}` + (ct ? ` [${ct.method}]` : ''),
+        () => showCTDetail(ct || { id: ctId })
+      );
+      children.appendChild(ctLeaf);
+    }
+
+    // Validation TPs
+    for (const vtp of (tp.validationTechnicalProfiles || [])) {
+      const vtpDef = State.merged.technicalProfiles[vtp.referenceId];
+      const vtpLeaf = createTPLeaf(depth + 1, vtp.referenceId, vtpDef);
+      children.appendChild(vtpLeaf);
+    }
+
+    // Output CT
+    for (const ctId of (tp.outputClaimsTransformations || [])) {
+      const ct = State.merged.claimsTransformations[ctId];
+      const ctLeaf = createSimpleLeaf(depth + 1, 'ct', 'C',
+        `Output CT: ${ctId}` + (ct ? ` [${ct.method}]` : ''),
+        () => showCTDetail(ct || { id: ctId })
+      );
+      children.appendChild(ctLeaf);
+    }
+
+    node.appendChild(children);
+
+    row.addEventListener('click', () => {
+      toggle.classList.toggle('expanded');
+      children.classList.toggle('expanded');
+      selectNode(row, () => {
+        if (tp) showTPDetail(tp);
+        else showBuiltinTPDetail(tpId);
+      });
+    });
+  } else {
+    row.addEventListener('click', () => {
+      selectNode(row, () => {
+        if (tp) showTPDetail(tp);
+        else showBuiltinTPDetail(tpId);
+      });
+    });
+  }
+
+  setupTooltip(row, () => {
+    let tip = tpId;
+    if (tp) tip += `\nSource: ${tp.sourcePolicy}`;
+    if (tp && tp.protocol) tip += `\nProtocol: ${tp.protocol}`;
+    return tip;
+  });
+
+  return node;
+}
+
+function createSimpleLeaf(depth, iconClass, iconText, labelText, onClick) {
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', String(depth));
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle leaf';
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon ' + iconClass;
+  icon.textContent = iconText;
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  label.innerHTML = labelText;
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  node.appendChild(row);
+
+  row.addEventListener('click', (e) => {
+    e.stopPropagation();
+    selectNode(row, onClick);
+  });
+
+  return node;
+}
+
+function createSubJourneyNode(sj) {
+  const node = document.createElement('div');
+  node.className = 'tree-node';
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.style.setProperty('--depth', '1');
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle';
+  toggle.textContent = '\u25B6';
+
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon subj';
+  icon.textContent = 'S';
+
+  const label = document.createElement('span');
+  label.className = 'tree-label';
+  label.innerHTML = `${escHtml(sj.id)} <span class="dim">[${escHtml(sj.type)}]</span>`;
+
+  row.appendChild(toggle);
+  row.appendChild(icon);
+  row.appendChild(label);
+  node.appendChild(row);
+
+  const children = document.createElement('div');
+  children.className = 'tree-children';
+
+  for (const step of sj.steps) {
+    const stepNode = createStepNode(step, sj);
+    children.appendChild(stepNode);
+  }
+
+  node.appendChild(children);
+
+  row.addEventListener('click', () => {
+    toggle.classList.toggle('expanded');
+    children.classList.toggle('expanded');
+    selectNode(row, () => showSubJourneyDetail(sj));
+  });
+
+  return node;
+}
+
+function getSourceBadge(def) {
+  if (!def) return null;
+  const badge = document.createElement('span');
+  if (def.overrides) {
+    badge.className = 'source-badge override';
+    badge.textContent = (def.mergeType === 'merge' ? '+' : '\u21BB') + ' ' + def.sourcePolicy.replace('B2C_1A_', '');
+    badge.title = `Overrides ${def.overrides} (${def.mergeType})`;
+  } else {
+    badge.className = 'source-badge custom';
+    badge.textContent = def.sourcePolicy.replace('B2C_1A_', '');
+  }
+  return badge;
+}
+
+/* ============================================================
+   UI INTERACTIONS
+   ============================================================ */
+function selectNode(row, callback) {
+  // Deselect previous
+  const prev = qs('.tree-row.selected');
+  if (prev) prev.classList.remove('selected');
+  row.classList.add('selected');
+  if (callback) callback();
+}
+
+function setupTooltip(el, textFn) {
+  const tooltip = qs('#tooltip');
+  el.addEventListener('mouseenter', (e) => {
+    tooltip.textContent = textFn();
+    tooltip.style.display = 'block';
+    tooltip.style.left = (e.clientX + 12) + 'px';
+    tooltip.style.top = (e.clientY + 12) + 'px';
+  });
+  el.addEventListener('mousemove', (e) => {
+    tooltip.style.left = (e.clientX + 12) + 'px';
+    tooltip.style.top = (e.clientY + 12) + 'px';
+  });
+  el.addEventListener('mouseleave', () => {
+    tooltip.style.display = 'none';
+  });
+}
+
+function autoExpandTracedJourney() {
+  if (!State.traceEvents.length) return;
+  // Find the policy from trace
+  const tracePolicyId = State.traceEvents[0]?.headers?.PolicyId;
+  if (!tracePolicyId) return;
+
+  // Find matching RP
+  const matchingRP = State.policyChain.find(p =>
+    p.relyingParty && p.policyId.toLowerCase() === tracePolicyId.toLowerCase()
+  );
+
+  let journeyId = null;
+  if (matchingRP) {
+    journeyId = matchingRP.relyingParty.defaultUserJourney;
+  }
+
+  // Try to expand that journey in the tree
+  if (journeyId) {
+    const journeyNode = qs(`[data-journey-id="${journeyId}"]`);
+    if (journeyNode) {
+      const toggle = journeyNode.querySelector('.tree-toggle');
+      const children = journeyNode.querySelector('.tree-children');
+      if (toggle && children) {
+        toggle.classList.add('expanded');
+        children.classList.add('expanded');
+      }
+    }
+  }
+}
+
+/* ============================================================
+   DETAIL PANEL RENDERERS
+   ============================================================ */
+function showRPDetail(policy) {
+  const rp = policy.relyingParty;
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Relying Party: ${policy.policyId}`;
+
+  let html = '';
+
+  // Properties
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Properties</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>Policy ID</dt><dd>${escHtml(policy.policyId)}</dd>
+        <dt>Tenant</dt><dd>${escHtml(policy.tenantId)}</dd>
+        <dt>Base Policy</dt><dd>${escHtml(policy.basePolicy || 'None')}</dd>
+        <dt>Default Journey</dt><dd><span class="detail-link" onclick="navigateToJourney('${escHtml(rp.defaultUserJourney)}')">${escHtml(rp.defaultUserJourney)}</span></dd>
+        <dt>RP Technical Profile</dt><dd>${escHtml(rp.technicalProfileId)}</dd>
+        <dt>Source File</dt><dd>${escHtml(policy.fileName)}</dd>
+      </dl>
+    </div>
+  </div>`;
+
+  // Endpoints
+  if (rp.endpoints.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Endpoints</div>`;
+    for (const ep of rp.endpoints) {
+      html += `<div class="detail-card">
+        <dl class="detail-kv">
+          <dt>Endpoint</dt><dd>${escHtml(ep.id)}</dd>
+          <dt>Journey</dt><dd><span class="detail-link" onclick="navigateToJourney('${escHtml(ep.userJourneyReferenceId)}')">${escHtml(ep.userJourneyReferenceId)}</span></dd>
+        </dl>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+
+  // RP TP output claims
+  const rpTP = policy.technicalProfiles[rp.technicalProfileId];
+  if (rpTP && rpTP.outputClaims.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Output Claims (Token)</div>
+      <div class="detail-card">
+        <ul class="detail-list">`;
+    for (const oc of rpTP.outputClaims) {
+      html += `<li>
+        <span style="color:var(--yellow)">${escHtml(oc.claimTypeReferenceId)}</span>
+        ${oc.partnerClaimType ? `<span class="dim">\u2192 ${escHtml(oc.partnerClaimType)}</span>` : ''}
+        ${oc.defaultValue ? `<span class="dim">= ${escHtml(oc.defaultValue)}</span>` : ''}
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+
+  container.innerHTML = html;
+}
+
+function showJourneyDetail(uj) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `User Journey: ${uj.id}`;
+
+  let html = '';
+
+  // Properties
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Properties</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>Journey ID</dt><dd>${escHtml(uj.id)}</dd>
+        <dt>Steps</dt><dd>${uj.steps.length}</dd>
+        <dt>Source Policy</dt><dd>${escHtml(uj.sourcePolicy)}</dd>
+        ${uj.overrides ? `<dt>Overrides</dt><dd>${escHtml(uj.overrides)}</dd>` : ''}
+      </dl>
+    </div>
+  </div>`;
+
+  // Tabs: Steps / Timeline / XML
+  html += `<div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab(this, 'journey-steps')">Steps</button>
+    ${State.traceTimeline ? '<button class="tab-btn" onclick="switchTab(this, \'journey-timeline\')">Claim Timeline</button>' : ''}
+    <button class="tab-btn" onclick="switchTab(this, 'journey-xml')">XML</button>
+  </div>`;
+
+  // Steps tab
+  html += `<div class="tab-content active" id="journey-steps">`;
+  for (const step of uj.steps) {
+    const traceData = State.traceStepMap ? State.traceStepMap[step.order] : null;
+    const statusClass = traceData ? 'executed' : '';
+    const statusIcon = traceData ? '<span class="exec-badge success">\u2713</span>' : '';
+
+    html += `<div class="timeline-step">
+      <div class="timeline-marker">
+        <div class="timeline-dot ${statusClass}"></div>
+        ${step !== uj.steps[uj.steps.length - 1] ? '<div class="timeline-line"></div>' : ''}
+      </div>
+      <div class="timeline-body">
+        <div class="timeline-title">
+          Step ${step.order}: ${escHtml(step.type)} ${statusIcon}
+        </div>`;
+
+    // Step details
+    if (step.claimsExchanges.length > 0) {
+      for (const ce of step.claimsExchanges) {
+        const tp = State.merged.technicalProfiles[ce.technicalProfileReferenceId];
+        html += `<div style="margin: 2px 0; font-size: 12px;">
+          <span class="detail-link" onclick="navigateToTP('${escHtml(ce.technicalProfileReferenceId)}')">${escHtml(ce.technicalProfileReferenceId)}</span>
+          ${tp ? `<span class="dim">[${escHtml(tp.protocol)}]</span>` : '<span class="dim">[built-in]</span>'}
+        </div>`;
+      }
+    }
+    if (step.sendClaimsTP) {
+      html += `<div style="margin: 2px 0; font-size: 12px;">
+        Send Claims: <span class="detail-link" onclick="navigateToTP('${escHtml(step.sendClaimsTP)}')">${escHtml(step.sendClaimsTP)}</span>
+      </div>`;
+    }
+    if (step.invokeSubJourney) {
+      html += `<div style="margin: 2px 0; font-size: 12px;">
+        SubJourney: <span class="detail-link">${escHtml(step.invokeSubJourney)}</span>
+      </div>`;
+    }
+    if (step.preconditions.length > 0) {
+      html += `<div style="margin: 4px 0; font-size: 11px; color: var(--text-dim);">`;
+      for (const pc of step.preconditions) {
+        html += `<div>Precondition: ${escHtml(pc.type)}(${escHtml(pc.values.join(', '))}) = ${escHtml(pc.executeActionsIf)} \u2192 ${escHtml(pc.actions.join(', '))}</div>`;
+      }
+      html += `</div>`;
+    }
+
+    // Claim delta from trace
+    if (traceData && State.traceTimeline) {
+      const tlEntry = State.traceTimeline.find(t => t.step === step.order);
+      if (tlEntry && tlEntry.diff) {
+        const diff = tlEntry.diff;
+        const hasChanges = Object.keys(diff.added).length + Object.keys(diff.changed).length + Object.keys(diff.removed).length > 0;
+        if (hasChanges) {
+          html += `<div style="margin-top: 6px;">`;
+          for (const [k, v] of Object.entries(diff.added)) {
+            html += `<div class="claim-row added"><span class="claim-prefix">+</span><span class="claim-name">${escHtml(k)}</span><span class="claim-value">${escHtml(v)}</span></div>`;
+          }
+          for (const [k, v] of Object.entries(diff.changed)) {
+            html += `<div class="claim-row changed"><span class="claim-prefix">\u0394</span><span class="claim-name">${escHtml(k)}</span><span class="claim-old">${escHtml(v.old)}</span><span class="claim-new">${escHtml(v.new)}</span></div>`;
+          }
+          for (const [k, v] of Object.entries(diff.removed)) {
+            html += `<div class="claim-row removed"><span class="claim-prefix">-</span><span class="claim-name">${escHtml(k)}</span><span class="claim-value">${escHtml(v)}</span></div>`;
+          }
+          html += `</div>`;
+        }
+      }
+    }
+
+    html += `</div></div>`;
+  }
+  html += `</div>`;
+
+  // Timeline tab
+  if (State.traceTimeline) {
+    html += `<div class="tab-content" id="journey-timeline">`;
+    html += renderClaimTimeline();
+    html += `</div>`;
+  }
+
+  // XML tab
+  html += `<div class="tab-content" id="journey-xml">
+    <div class="xml-block">${escHtml(prettyXml(xmlToString(uj.xml)))}</div>
+  </div>`;
+
+  container.innerHTML = html;
+}
+
+function showStepDetail(step, uj) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Step ${step.order}: ${step.type}`;
+
+  let html = '';
+
+  // Properties
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Properties</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>Step</dt><dd>${step.order}</dd>
+        <dt>Type</dt><dd>${escHtml(step.type)}</dd>
+        <dt>Journey</dt><dd><span class="detail-link" onclick="navigateToJourney('${escHtml(uj.id)}')">${escHtml(uj.id)}</span></dd>
+        ${step.contentDefinitionReferenceId ? `<dt>Content Definition</dt><dd>${escHtml(step.contentDefinitionReferenceId)}</dd>` : ''}
+      </dl>
+    </div>
+  </div>`;
+
+  // Trace execution data
+  if (State.traceStepMap && State.traceStepMap[step.order]) {
+    const traceData = State.traceStepMap[step.order];
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Execution Data (from trace)</div>
+      <div class="detail-card">
+        <dl class="detail-kv">
+          <dt>Status</dt><dd><span class="exec-badge success">\u2713 Executed</span></dd>
+          <dt>Events</dt><dd>${traceData.events.map(e => e.eventName).join(', ')}</dd>
+          <dt>Technical Profiles</dt><dd>${traceData.technicalProfiles.join(', ') || 'N/A'}</dd>
+        </dl>
+      </div>
+    </div>`;
+
+    // Claim state
+    const tlEntry = State.traceTimeline ? State.traceTimeline.find(t => t.step === step.order) : null;
+    if (tlEntry) {
+      html += `<div class="detail-section">
+        <div class="detail-section-title">Claim Changes at This Step</div>`;
+
+      const diff = tlEntry.diff;
+      html += `<div class="detail-card">`;
+
+      for (const [k, v] of Object.entries(diff.added)) {
+        html += `<div class="claim-row added"><span class="claim-prefix">+</span><span class="claim-name">${escHtml(k)}</span><span class="claim-value">${escHtml(v)}</span></div>`;
+      }
+      for (const [k, v] of Object.entries(diff.changed)) {
+        html += `<div class="claim-row changed"><span class="claim-prefix">\u0394</span><span class="claim-name">${escHtml(k)}</span><span class="claim-old">${escHtml(v.old)}</span><span class="claim-new">${escHtml(v.new)}</span></div>`;
+      }
+      for (const [k, v] of Object.entries(diff.removed)) {
+        html += `<div class="claim-row removed"><span class="claim-prefix">-</span><span class="claim-name">${escHtml(k)}</span><span class="claim-value">${escHtml(v)}</span></div>`;
+      }
+      for (const [k, v] of Object.entries(diff.unchanged)) {
+        html += `<div class="claim-row unchanged"><span class="claim-prefix"> </span><span class="claim-name">${escHtml(k)}</span><span class="claim-value">${escHtml(v)}</span></div>`;
+      }
+
+      html += `</div></div>`;
+
+      // JWT tokens
+      for (const event of traceData.events) {
+        if (event.saaClaimsJwt) {
+          html += renderJwtSection('SAA-Claims JWT', event.saaClaimsJwt);
+        }
+      }
+    }
+
+    // Recorder records
+    if (traceData.recorderRecords.length > 0) {
+      html += `<div class="detail-section">
+        <div class="detail-section-title">Recorder Records</div>
+        <div class="xml-block">${escHtml(JSON.stringify(flattenRecorderRecords(traceData.recorderRecords), null, 2))}</div>
+      </div>`;
+    }
+  }
+
+  // Preconditions
+  if (step.preconditions.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Preconditions</div>`;
+    for (const pc of step.preconditions) {
+      html += `<div class="detail-card">
+        <dl class="detail-kv">
+          <dt>Type</dt><dd>${escHtml(pc.type)}</dd>
+          <dt>Execute Actions If</dt><dd>${escHtml(pc.executeActionsIf)}</dd>
+          <dt>Values</dt><dd>${escHtml(pc.values.join(', '))}</dd>
+          <dt>Actions</dt><dd>${escHtml(pc.actions.join(', '))}</dd>
+        </dl>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+
+  // Claims Exchanges
+  if (step.claimsExchanges.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Claims Exchanges</div>`;
+    for (const ce of step.claimsExchanges) {
+      const tp = State.merged.technicalProfiles[ce.technicalProfileReferenceId];
+      html += `<div class="detail-card">
+        <h3><span class="detail-link" onclick="navigateToTP('${escHtml(ce.technicalProfileReferenceId)}')">${escHtml(ce.technicalProfileReferenceId)}</span></h3>
+        <dl class="detail-kv">
+          <dt>Exchange ID</dt><dd>${escHtml(ce.id)}</dd>
+          <dt>Protocol</dt><dd>${tp ? escHtml(tp.protocol) : 'built-in'}</dd>
+          <dt>Source</dt><dd>${tp ? escHtml(tp.sourcePolicy) : 'N/A'}</dd>
+        </dl>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+
+  // XML
+  html += `<div class="detail-section">
+    <div class="detail-section-title">XML Definition</div>
+    <div class="xml-block">${escHtml(prettyXml(xmlToString(step.xml)))}</div>
+  </div>`;
+
+  container.innerHTML = html;
+}
+
+function showTPDetail(tp) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Technical Profile: ${tp.id}`;
+
+  let html = '';
+
+  // Properties
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Properties</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>ID</dt><dd>${escHtml(tp.id)}</dd>
+        <dt>Display Name</dt><dd>${escHtml(tp.displayName)}</dd>
+        <dt>Protocol</dt><dd>${escHtml(tp.protocol)}</dd>
+        <dt>Claims Provider</dt><dd>${escHtml(tp.claimsProviderName)}</dd>
+        <dt>Source Policy</dt><dd>${escHtml(tp.sourcePolicy)}</dd>
+        ${tp.overrides ? `<dt>Overrides</dt><dd>${escHtml(tp.overrides)} (${escHtml(tp.mergeType)})</dd>` : ''}
+        ${tp.includeTechnicalProfile ? `<dt>Includes</dt><dd><span class="detail-link" onclick="navigateToTP('${escHtml(tp.includeTechnicalProfile)}')">${escHtml(tp.includeTechnicalProfile)}</span></dd>` : ''}
+      </dl>
+    </div>
+  </div>`;
+
+  // Tabs
+  html += `<div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab(this, 'tp-claims')">Claims</button>
+    <button class="tab-btn" onclick="switchTab(this, 'tp-metadata')">Metadata</button>
+    <button class="tab-btn" onclick="switchTab(this, 'tp-validations')">Validations</button>
+    <button class="tab-btn" onclick="switchTab(this, 'tp-transformations')">Transformations</button>
+    <button class="tab-btn" onclick="switchTab(this, 'tp-refs')">Used By</button>
+    <button class="tab-btn" onclick="switchTab(this, 'tp-xml')">XML</button>
+  </div>`;
+
+  // Claims tab
+  html += `<div class="tab-content active" id="tp-claims">`;
+  if (tp.inputClaims.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Input Claims</div>
+      <div class="detail-card"><ul class="detail-list">`;
+    for (const ic of tp.inputClaims) {
+      html += `<li>
+        <span style="color:var(--teal)">${escHtml(ic.claimTypeReferenceId)}</span>
+        ${ic.partnerClaimType ? `<span class="dim">\u2192 ${escHtml(ic.partnerClaimType)}</span>` : ''}
+        ${ic.defaultValue ? `<span class="dim">= ${escHtml(ic.defaultValue)}</span>` : ''}
+        ${ic.required === 'true' ? '<span class="dim">(required)</span>' : ''}
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+  if (tp.outputClaims.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Output Claims</div>
+      <div class="detail-card"><ul class="detail-list">`;
+    for (const oc of tp.outputClaims) {
+      html += `<li>
+        <span style="color:var(--yellow)">${escHtml(oc.claimTypeReferenceId)}</span>
+        ${oc.partnerClaimType ? `<span class="dim">\u2192 ${escHtml(oc.partnerClaimType)}</span>` : ''}
+        ${oc.defaultValue ? `<span class="dim">= ${escHtml(oc.defaultValue)}</span>` : ''}
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+  if (tp.inputClaims.length === 0 && tp.outputClaims.length === 0) {
+    html += `<div class="dim" style="padding: 8px;">No claims defined</div>`;
+  }
+  html += `</div>`;
+
+  // Metadata tab
+  html += `<div class="tab-content" id="tp-metadata">`;
+  const metaEntries = Object.entries(tp.metadata);
+  if (metaEntries.length > 0) {
+    html += `<div class="detail-card"><dl class="detail-kv">`;
+    for (const [k, v] of metaEntries) {
+      html += `<dt>${escHtml(k)}</dt><dd>${escHtml(v)}</dd>`;
+    }
+    html += `</dl></div>`;
+  } else {
+    html += `<div class="dim" style="padding: 8px;">No metadata</div>`;
+  }
+  html += `</div>`;
+
+  // Validations tab
+  html += `<div class="tab-content" id="tp-validations">`;
+  if (tp.validationTechnicalProfiles.length > 0) {
+    html += `<div class="detail-card"><ul class="detail-list">`;
+    for (const vtp of tp.validationTechnicalProfiles) {
+      html += `<li>
+        <span class="detail-link" onclick="navigateToTP('${escHtml(vtp.referenceId)}')">${escHtml(vtp.referenceId)}</span>
+        ${vtp.continueOnError === 'true' ? '<span class="dim">(continue on error)</span>' : ''}
+      </li>`;
+    }
+    html += `</ul></div>`;
+  } else {
+    html += `<div class="dim" style="padding: 8px;">No validation technical profiles</div>`;
+  }
+  html += `</div>`;
+
+  // Transformations tab
+  html += `<div class="tab-content" id="tp-transformations">`;
+  if (tp.inputClaimsTransformations.length > 0) {
+    html += `<div class="detail-section"><div class="detail-section-title">Input Claims Transformations</div>
+    <div class="detail-card"><ul class="detail-list">`;
+    for (const ctId of tp.inputClaimsTransformations) {
+      const ct = State.merged.claimsTransformations[ctId];
+      html += `<li><span class="detail-link" onclick="navigateToCT('${escHtml(ctId)}')">${escHtml(ctId)}</span>
+        ${ct ? `<span class="dim">[${escHtml(ct.method)}]</span>` : ''}
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+  if (tp.outputClaimsTransformations.length > 0) {
+    html += `<div class="detail-section"><div class="detail-section-title">Output Claims Transformations</div>
+    <div class="detail-card"><ul class="detail-list">`;
+    for (const ctId of tp.outputClaimsTransformations) {
+      const ct = State.merged.claimsTransformations[ctId];
+      html += `<li><span class="detail-link" onclick="navigateToCT('${escHtml(ctId)}')">${escHtml(ctId)}</span>
+        ${ct ? `<span class="dim">[${escHtml(ct.method)}]</span>` : ''}
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+  if (tp.inputClaimsTransformations.length === 0 && tp.outputClaimsTransformations.length === 0) {
+    html += `<div class="dim" style="padding: 8px;">No claims transformations</div>`;
+  }
+  html += `</div>`;
+
+  // Used By tab
+  html += `<div class="tab-content" id="tp-refs">`;
+  html += renderUsedBy(tp.id);
+  html += `</div>`;
+
+  // XML tab
+  html += `<div class="tab-content" id="tp-xml">
+    <div class="xml-block">${escHtml(prettyXml(xmlToString(tp.xml)))}</div>
+  </div>`;
+
+  container.innerHTML = html;
+}
+
+function showBuiltinTPDetail(tpId) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Technical Profile: ${tpId}`;
+
+  let html = `<div class="detail-section">
+    <div class="detail-section-title">Built-in Component</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>ID</dt><dd>${escHtml(tpId)}</dd>
+        <dt>Type</dt><dd>Azure B2C Built-in (not in loaded XML files)</dd>
+      </dl>
+      <p style="margin-top: 8px; font-size: 12px; color: var(--text-dim);">
+        This technical profile is a native Azure B2C component. Its definition is not available
+        in the loaded policy files. It may be part of the B2C starter pack or engine internals.
+      </p>
+    </div>
+  </div>`;
+
+  // Used By
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Used By</div>
+    ${renderUsedBy(tpId)}
+  </div>`;
+
+  container.innerHTML = html;
+}
+
+function showCTDetail(ct) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Claims Transformation: ${ct.id}`;
+
+  let html = '';
+
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Properties</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>ID</dt><dd>${escHtml(ct.id)}</dd>
+        <dt>Method</dt><dd>${escHtml(ct.method || 'N/A')}</dd>
+        <dt>Source Policy</dt><dd>${escHtml(ct.sourcePolicy || 'N/A')}</dd>
+        ${ct.overrides ? `<dt>Overrides</dt><dd>${escHtml(ct.overrides)}</dd>` : ''}
+      </dl>
+    </div>
+  </div>`;
+
+  if (ct.inputClaims && ct.inputClaims.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Input Claims</div>
+      <div class="detail-card"><ul class="detail-list">`;
+    for (const ic of ct.inputClaims) {
+      html += `<li>
+        <span style="color:var(--teal)">${escHtml(ic.claimTypeReferenceId)}</span>
+        <span class="dim">as ${escHtml(ic.transformationClaimType)}</span>
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+
+  if (ct.inputParams && ct.inputParams.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Input Parameters</div>
+      <div class="detail-card"><dl class="detail-kv">`;
+    for (const ip of ct.inputParams) {
+      html += `<dt>${escHtml(ip.id)}</dt><dd>${escHtml(ip.value)} <span class="dim">(${escHtml(ip.dataType)})</span></dd>`;
+    }
+    html += `</dl></div></div>`;
+  }
+
+  if (ct.outputClaims && ct.outputClaims.length > 0) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">Output Claims</div>
+      <div class="detail-card"><ul class="detail-list">`;
+    for (const oc of ct.outputClaims) {
+      html += `<li>
+        <span style="color:var(--yellow)">${escHtml(oc.claimTypeReferenceId)}</span>
+        <span class="dim">as ${escHtml(oc.transformationClaimType)}</span>
+      </li>`;
+    }
+    html += `</ul></div></div>`;
+  }
+
+  // Used By
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Used By Technical Profiles</div>
+    ${renderCTUsedBy(ct.id)}
+  </div>`;
+
+  if (ct.xml) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">XML Definition</div>
+      <div class="xml-block">${escHtml(prettyXml(xmlToString(ct.xml)))}</div>
+    </div>`;
+  }
+
+  container.innerHTML = html;
+}
+
+function showSubJourneyDetail(sj) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Sub Journey: ${sj.id}`;
+
+  let html = `<div class="detail-section">
+    <div class="detail-section-title">Properties</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>ID</dt><dd>${escHtml(sj.id)}</dd>
+        <dt>Type</dt><dd>${escHtml(sj.type)}</dd>
+        <dt>Steps</dt><dd>${sj.steps.length}</dd>
+        <dt>Source Policy</dt><dd>${escHtml(sj.sourcePolicy)}</dd>
+      </dl>
+    </div>
+  </div>`;
+
+  // Steps
+  html += `<div class="detail-section">
+    <div class="detail-section-title">Orchestration Steps</div>`;
+  for (const step of sj.steps) {
+    html += `<div class="detail-card">
+      <h3>Step ${step.order}: ${escHtml(step.type)}</h3>`;
+    for (const ce of step.claimsExchanges) {
+      html += `<div style="font-size:12px;">
+        <span class="detail-link" onclick="navigateToTP('${escHtml(ce.technicalProfileReferenceId)}')">${escHtml(ce.technicalProfileReferenceId)}</span>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  html += `</div>`;
+
+  if (sj.xml) {
+    html += `<div class="detail-section">
+      <div class="detail-section-title">XML Definition</div>
+      <div class="xml-block">${escHtml(prettyXml(xmlToString(sj.xml)))}</div>
+    </div>`;
+  }
+
+  container.innerHTML = html;
+}
+
+function showPreconditionDetail(pc, step) {
+  const container = qs('#detail-container');
+  qs('#right-pane-header span').textContent = `Precondition (Step ${step.order})`;
+
+  let html = `<div class="detail-section">
+    <div class="detail-section-title">Precondition Details</div>
+    <div class="detail-card">
+      <dl class="detail-kv">
+        <dt>Type</dt><dd>${escHtml(pc.type)}</dd>
+        <dt>Execute Actions If</dt><dd>${escHtml(pc.executeActionsIf)}</dd>
+        <dt>Values</dt><dd>${escHtml(pc.values.join(', '))}</dd>
+        <dt>Actions</dt><dd>${escHtml(pc.actions.join(', '))}</dd>
+      </dl>
+    </div>
+    <div style="margin-top: 12px; font-size: 12px; color: var(--text-dim);">
+      <strong>Meaning:</strong> If <code>${escHtml(pc.type)}</code> evaluates
+      <code>${escHtml(pc.values.join(', '))}</code> to <code>${escHtml(pc.executeActionsIf)}</code>,
+      then <code>${escHtml(pc.actions.join(', '))}</code> this step.
+    </div>
+  </div>`;
+
+  container.innerHTML = html;
+}
+
+/* ============================================================
+   DETAIL HELPERS
+   ============================================================ */
+function renderUsedBy(tpId) {
+  const refs = [];
+  // Search user journeys
+  for (const uj of Object.values(State.merged.userJourneys)) {
+    for (const step of uj.steps) {
+      for (const ce of step.claimsExchanges) {
+        if (ce.technicalProfileReferenceId === tpId) {
+          refs.push({ type: 'Journey Step', context: `${uj.id} → Step ${step.order}`, journeyId: uj.id });
+        }
+      }
+      if (step.sendClaimsTP === tpId) {
+        refs.push({ type: 'Send Claims', context: `${uj.id} → Step ${step.order}`, journeyId: uj.id });
+      }
+    }
+  }
+  // Search validation TPs
+  for (const tp of Object.values(State.merged.technicalProfiles)) {
+    for (const vtp of tp.validationTechnicalProfiles) {
+      if (vtp.referenceId === tpId) {
+        refs.push({ type: 'Validation TP', context: tp.id, tpId: tp.id });
+      }
+    }
+    if (tp.includeTechnicalProfile === tpId) {
+      refs.push({ type: 'Include TP', context: tp.id, tpId: tp.id });
+    }
+  }
+
+  if (refs.length === 0) return '<div class="dim" style="padding: 8px;">No references found</div>';
+
+  let html = '<div class="detail-card"><ul class="detail-list">';
+  for (const ref of refs) {
+    html += `<li>
+      <span class="dim">${escHtml(ref.type)}:</span>
+      ${ref.journeyId
+        ? `<span class="detail-link" onclick="navigateToJourney('${escHtml(ref.journeyId)}')">${escHtml(ref.context)}</span>`
+        : ref.tpId
+          ? `<span class="detail-link" onclick="navigateToTP('${escHtml(ref.tpId)}')">${escHtml(ref.context)}</span>`
+          : escHtml(ref.context)
+      }
+    </li>`;
+  }
+  html += '</ul></div>';
+  return html;
+}
+
+function renderCTUsedBy(ctId) {
+  const refs = [];
+  for (const tp of Object.values(State.merged.technicalProfiles)) {
+    if (tp.inputClaimsTransformations.includes(ctId)) {
+      refs.push({ context: `${tp.id} (input)`, tpId: tp.id });
+    }
+    if (tp.outputClaimsTransformations.includes(ctId)) {
+      refs.push({ context: `${tp.id} (output)`, tpId: tp.id });
+    }
+  }
+
+  if (refs.length === 0) return '<div class="dim" style="padding: 8px;">No references found</div>';
+
+  let html = '<div class="detail-card"><ul class="detail-list">';
+  for (const ref of refs) {
+    html += `<li><span class="detail-link" onclick="navigateToTP('${escHtml(ref.tpId)}')">${escHtml(ref.context)}</span></li>`;
+  }
+  html += '</ul></div>';
+  return html;
+}
+
+function renderClaimTimeline() {
+  if (!State.traceTimeline || State.traceTimeline.length === 0) {
+    return '<div class="dim" style="padding: 8px;">No trace data available</div>';
+  }
+
+  let html = '<div class="detail-section"><div class="detail-section-title">Claim Evolution Timeline</div>';
+
+  // Gather all claim names across all steps
+  const allClaimNames = new Set();
+  for (const entry of State.traceTimeline) {
+    for (const k of Object.keys(entry.claims)) allClaimNames.add(k);
+  }
+
+  // Build waterfall table
+  html += `<div style="overflow-x: auto;">
+    <table style="border-collapse: collapse; font-size: 11px; font-family: var(--font-mono); width: 100%;">
+      <thead>
+        <tr style="border-bottom: 1px solid var(--border);">
+          <th style="padding: 6px 8px; text-align: left; color: var(--text-dim); position: sticky; left: 0; background: var(--bg-surface); min-width: 140px;">Claim</th>`;
+  for (const entry of State.traceTimeline) {
+    html += `<th style="padding: 6px 8px; text-align: left; color: var(--text-dim); min-width: 120px;">Step ${entry.step}</th>`;
+  }
+  html += `</tr></thead><tbody>`;
+
+  for (const claimName of [...allClaimNames].sort()) {
+    html += `<tr style="border-bottom: 1px solid var(--border);">
+      <td style="padding: 4px 8px; color: var(--accent); position: sticky; left: 0; background: var(--bg-surface);">${escHtml(claimName)}</td>`;
+    for (const entry of State.traceTimeline) {
+      const val = entry.claims[claimName];
+      const isAdded = entry.diff.added[claimName] !== undefined;
+      const isChanged = entry.diff.changed[claimName] !== undefined;
+      let cellStyle = 'padding: 4px 8px;';
+      if (isAdded) cellStyle += ' background: rgba(166,227,161,0.1); color: var(--green);';
+      else if (isChanged) cellStyle += ' background: rgba(249,226,175,0.1); color: var(--yellow);';
+      else cellStyle += ' color: var(--text-dim);';
+      html += `<td style="${cellStyle}">${val !== undefined ? escHtml(val) : '<span style="opacity:0.3">-</span>'}</td>`;
+    }
+    html += `</tr>`;
+  }
+
+  html += `</tbody></table></div></div>`;
+  return html;
+}
+
+function renderJwtSection(title, jwt) {
+  if (!jwt) return '';
+  let html = `<div class="detail-section jwt-section">
+    <div class="detail-section-title">${escHtml(title)}</div>
+    <div class="detail-card">
+      <h3 class="jwt-header">Header</h3>
+      <div class="xml-block" style="max-height: 100px; margin-bottom: 8px;">${escHtml(JSON.stringify(jwt.header, null, 2))}</div>
+      <h3 class="jwt-payload">Payload</h3>
+      <div class="xml-block" style="max-height: 300px;">${escHtml(JSON.stringify(jwt.payload, null, 2))}</div>
+    </div>
+  </div>`;
+  return html;
+}
+
+function flattenRecorderRecords(records) {
+  const result = [];
+  for (const rec of records) {
+    if (rec && rec.Values) {
+      const obj = {};
+      for (const v of rec.Values) {
+        if (v.Value && v.Value.Values) {
+          const inner = {};
+          for (const iv of v.Value.Values) {
+            inner[iv.Key] = iv.Value && iv.Value.Values ? flattenRecorderRecords([iv.Value]) : iv.Value;
+          }
+          obj[v.Key] = inner;
+        } else {
+          obj[v.Key] = v.Value;
+        }
+      }
+      result.push(obj);
+    }
+  }
+  return result;
+}
+
+/* ============================================================
+   NAVIGATION
+   ============================================================ */
+function navigateToJourney(journeyId) {
+  const uj = State.merged.userJourneys[journeyId];
+  if (uj) showJourneyDetail(uj);
+}
+
+function navigateToTP(tpId) {
+  const tp = State.merged.technicalProfiles[tpId];
+  if (tp) {
+    showTPDetail(tp);
+  } else {
+    showBuiltinTPDetail(tpId);
+  }
+}
+
+function navigateToCT(ctId) {
+  const ct = State.merged.claimsTransformations[ctId];
+  if (ct) showCTDetail(ct);
+}
+
+function switchTab(btn, tabId) {
+  // Deactivate all tabs in same bar
+  const bar = btn.parentElement;
+  for (const b of bar.children) b.classList.remove('active');
+  btn.classList.add('active');
+
+  // Hide all tab contents, show target
+  let sibling = bar.nextElementSibling;
+  while (sibling && sibling.classList.contains('tab-content')) {
+    sibling.classList.remove('active');
+    if (sibling.id === tabId) sibling.classList.add('active');
+    sibling = sibling.nextElementSibling;
+  }
+}
+
+/* ============================================================
+   RESIZE HANDLE
+   ============================================================ */
+(function setupResize() {
+  const handle = qs('#resize-handle');
+  const leftPane = qs('#left-pane');
+  let isResizing = false;
+  let startX, startWidth;
+
+  handle.addEventListener('mousedown', (e) => {
+    isResizing = true;
+    startX = e.clientX;
+    startWidth = leftPane.offsetWidth;
+    handle.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isResizing) return;
+    const diff = e.clientX - startX;
+    const newWidth = Math.max(200, Math.min(startWidth + diff, window.innerWidth - 300));
+    leftPane.style.width = newWidth + 'px';
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (isResizing) {
+      isResizing = false;
+      handle.classList.remove('active');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+  });
+})();
+
+/* ============================================================
+   FILE HANDLERS
+   ============================================================ */
+qs('#input-xml').addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files);
+  if (files.length === 0) return;
+
+  setStatus(`Loading ${files.length} XML file(s)...`, true);
+  qs('#btn-xml').classList.add('loaded');
+  qs('#xml-count').innerHTML = `<span class="badge green">${files.length}</span>`;
+
+  State.policies = [];
+
+  try {
+    for (const file of files) {
+      const text = await file.text();
+      const parser = new DOMParser();
+      const dom = parser.parseFromString(text, 'application/xml');
+
+      // Check for parse errors
+      const parseError = dom.querySelector('parsererror');
+      if (parseError) {
+        setStatus(`Error parsing ${file.name}`, false);
+        console.error('Parse error in', file.name, parseError.textContent);
+        continue;
+      }
+
+      const policy = parsePolicy(dom, file.name);
+      State.policies.push(policy);
+    }
+
+    buildPolicyChain(State.policies);
+    mergePolicies();
+
+    // Re-correlate traces if already loaded
+    if (State.traceEvents.length > 0) {
+      correlateTraces();
+    }
+
+    renderTree();
+    setStatus(`${State.policies.length} policies loaded, ${Object.keys(State.merged.userJourneys).length} journeys`, false);
+  } catch (err) {
+    setStatus(`Error: ${err.message}`, false);
+    console.error(err);
+  }
+});
+
+qs('#input-trace').addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files);
+  if (files.length === 0) return;
+
+  setStatus(`Loading ${files.length} trace file(s)...`, true);
+  qs('#btn-trace').classList.add('loaded');
+  qs('#trace-count').innerHTML = `<span class="badge green">${files.length}</span>`;
+
+  try {
+    const traceFiles = [];
+    for (const file of files) {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      traceFiles.push({ name: file.name, data });
+    }
+
+    const result = parseTraces(traceFiles);
+
+    if (result.warnings.length > 0) {
+      console.warn('Trace warnings:', result.warnings);
+    }
+
+    correlateTraces();
+
+    // Re-render tree with execution indicators
+    if (State.policies.length > 0) {
+      renderTree();
+    }
+
+    setStatus(`${result.events.length} trace events loaded (CID: ${result.correlationId ? result.correlationId.substring(0, 8) + '...' : 'N/A'})`, false);
+  } catch (err) {
+    setStatus(`Error loading traces: ${err.message}`, false);
+    console.error(err);
+  }
+});
+
+/* ============================================================
+   INITIAL STATE
+   ============================================================ */
+setStatus('No files loaded', false);
+
+</script>
+</body>
+</html>
